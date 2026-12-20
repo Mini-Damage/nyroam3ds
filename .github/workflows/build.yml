@@ -1,0 +1,34 @@
+name: Build 3DS
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install 3DS libraries
+        run: dkp-pacman -Sy --noconfirm 3ds-dev
+      - name: Build
+        run: |
+          export PATH=$PATH:/opt/devkitpro/tools/bin:/opt/devkitpro/devkitARM/bin
+          picasso -o vshader.shbin source/vshader.v.pica
+          {
+            echo "static const unsigned char shbin_data[] __attribute__((aligned(4))) = {"
+            od -An -v -tx1 vshader.shbin | sed 's/ \([0-9a-f][0-9a-f]\)/0x\1,/g'
+            echo "};"
+          } > source/shbin.h
+          arm-none-eabi-gcc -O2 -mword-relocations -ffunction-sections \
+            -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft -D__3DS__ \
+            -I/opt/devkitpro/libctru/include -Isource \
+            source/main.c -specs=3dsx.specs \
+            -L/opt/devkitpro/libctru/lib -lcitro3d -lctru -lm -o nyroam.elf
+          smdhtool --create "NY Roam" "Walk around New York" "NY Roam" \
+            /opt/devkitpro/libctru/default_icon.png nyroam.smdh
+          3dsxtool nyroam.elf nyroam.3dsx --smdh=nyroam.smdh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nyroam-3ds
+          path: nyroam.3dsx
